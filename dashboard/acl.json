@@ -1,0 +1,90 @@
+{
+  "luci-app-dashboard": {
+    "description": "Grant access to the custom dashboard",
+    "read": {
+      "ubus": {
+        "network.interface": [
+          "dump"
+        ],
+        "network.device": [
+          "status"
+        ],
+        "system": [
+          "board",
+          "info"
+        ],
+        "luci-rpc": [
+          "getDHCPLeases"
+        ],
+        "uci": [
+          "get"
+        ],
+        "file": [
+          "read",
+          "exec"
+        ]
+      },
+      "uci": [
+        "dhcp",
+        "firewall",
+        "network"
+      ],
+      "file": {
+        "/proc/net/arp": [
+          "read"
+        ],
+        "/proc/stat": [
+          "read"
+        ],
+        "/sys/class/thermal/thermal_zone0/temp": [
+          "read"
+        ],
+        "/usr/bin/wg": [
+          "exec"
+        ],
+        "/bin/ping": [
+          "exec"
+        ],
+        "/bin/df": [
+          "exec"
+        ],
+        "/tmp/usage.db": [
+          "read"
+        ],
+        "/etc/wrtbwmon/usage.db": [
+          "read"
+        ],
+        "/etc/init.d/dnsmasq": [
+          "exec"
+        ],
+        "/etc/init.d/firewall": [
+          "exec"
+        ],
+        "/etc/init.d/network": [
+          "exec"
+        ],
+        "/tmp/kwrt-new.db": [
+          "read"
+        ],
+        "/bin/date": [
+          "exec"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "uci": [
+          "add",
+          "set",
+          "delete",
+          "commit"
+        ]
+      },
+      "uci": [
+        "dhcp",
+        "firewall",
+        "network"
+      ]
+    }
+  }
+}

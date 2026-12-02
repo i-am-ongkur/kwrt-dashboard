@@ -1,0 +1,15 @@
+{
+  "admin/dashboard": {
+    "title": "Dashboard",
+    "order": -100,
+    "action": {
+      "type": "view",
+      "path": "dashboard"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-dashboard"
+      ]
+    }
+  }
+}

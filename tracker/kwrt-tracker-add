@@ -1,0 +1,19 @@
+#!/bin/sh
+# usage: kwrt-tracker-add <mac> <source>
+# Records "a device just connected" for the Dashboard's "New devices" card.
+DB=/tmp/kwrt-new.db
+DEDUPE="${KWRT_DEDUPE:-120}"     # ignore repeat events for the same device within this many seconds
+
+mac=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+case "$mac" in
+	[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+	*) exit 1 ;;
+esac
+
+now=$(date +%s)
+touch "$DB"
+last=$(grep ",$mac," "$DB" | tail -n 1 | cut -d, -f1)
+[ -n "$last" ] && [ $((now - last)) -lt "$DEDUPE" ] && exit 0
+
+echo "$now,$mac,$2" >> "$DB"
+tail -n 300 "$DB" > "$DB.$$" && mv "$DB.$$" "$DB"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# dnsmasq calls this when a device gets a brand new DHCP lease (wired or wifi).
+[ "$ACTION" = "add" ] || exit 0
+[ -n "$MACADDR" ] || exit 0
+/usr/bin/kwrt-tracker-add "$MACADDR" dhcp

@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard preview</title>
+<style>
+:root { --bg:#f2f4f3; --ink:#18201c; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg:#1b1f23; --ink:#e4e9e6; color-scheme: dark; } }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1100px; margin:0 auto; padding:16px; }
+.note { font-size:.85rem; opacity:.7; margin:0 0 12px; }
+</style></head>
+<body><main>
+<p class="note">Preview with sample data. The Lock IP and Allow buttons work on the sample list only. On the router this page shows your real values.</p>
+<div id="app"></div>
+</main>
+<script>
+function E(tag, attrs, kids) {
+  var e = document.createElement(tag);
+  if (attrs && typeof attrs === 'object' && !Array.isArray(attrs) && !(attrs instanceof Node)) {
+    Object.keys(attrs).forEach(function(k) {
+      if (typeof attrs[k] === 'function') e.addEventListener(k, attrs[k]);
+      else if (k === 'class') e.className = attrs[k];
+      else if (k === 'style') e.style.cssText = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    });
+  } else if (attrs != null) { kids = attrs; }
+  (function add(k) {
+    if (k == null) return;
+    if (Array.isArray(k)) k.forEach(add);
+    else if (k instanceof Node) e.appendChild(k);
+    else e.appendChild(document.createTextNode(String(k)));
+  })(kids);
+  return e;
+}
+var view = { extend: function(o) { return o; } };
+var poll = { add: function(f, s) { setInterval(f, s * 1000); } };
+var mock = (function() {
+  var rx = 5e8, tx = 1e8, rate = 800000, urate = 120000, t0 = Date.now(), hs = Date.now() / 1000 - 40, cpuIdle = 0, cpuBusy = 0;
+  setInterval(function() {
+    rate = Math.min(6e6, Math.max(2e4, rate * (0.75 + Math.random() * 0.6) + (Math.random() < .08 ? 2.5e6 : 0)));
+    urate = Math.min(9e5, Math.max(5e3, urate * (0.7 + Math.random() * 0.7)));
+    rx += rate * 2; tx += urate * 2; Object.keys(tot).forEach(function(k) { var t = tot[k]; var f = 0.4 + Math.random() * 1.2; t[0] += t[2] * f * 2; t[1] += t[2] * f * .12 * 2; }); cpuBusy += 20 + Math.random() * 60; cpuIdle += 300;
+    if (Math.random() < .3) hs = Date.now() / 1000 - 2;
+  }, 2000);
+  var tot = { 'a4:83:e7:11:22:33': [ 18.4e9, 1.2e9, 1.6e6 ], '52:40:c3:1c:46:7b': [ 9.1e9, 2.6e9, 9e5 ], 'f0:18:98:aa:bb:cc': [ 6.3e9, .2e9, 2.4e6 ], '3c:22:fb:00:11:22': [ .4e9, .05e9, 3e4 ] };
+  var T0 = Math.floor(Date.now() / 1000);
+  var vpn = { ep: '108.171.110.77:51820', dns: '198.18.0.1 198.18.0.2' };
+  var hosts = { lease_5240c31c467b: { mac: '52:40:C3:1C:46:7B', ip: '192.168.10.100', name: 'Redmi-Note' } };
+  var allow = { name: 'ALLOW INTERNET', src: 'lan', dest: 'wan', target: 'ACCEPT', src_mac: [ '52:40:C3:1C:46:7B', 'A4:83:E7:11:22:33' ] };
+  var arp = 'IP address       HW type     Flags       HW address            Mask     Device\n' +
+    '192.168.10.100  0x1         0x2         52:40:c3:1c:46:7b     *        br-lan\n' +
+    '192.168.10.101  0x1         0x2         a4:83:e7:11:22:33     *        br-lan\n' +
+    '192.168.10.23   0x1         0x2         f0:18:98:aa:bb:cc     *        br-lan\n' +
+    '192.168.10.40   0x1         0x2         3c:22:fb:00:11:22     *        br-lan\n';
+  var m = {
+    'network.interface.dump': function() { return [
+      { interface: 'lan', up: true, l3_device: 'br-lan', 'ipv4-address': [ { address: '192.168.10.1' } ], route: [] },
+      { interface: 'wan', up: true, proto: 'pppoe', l3_device: 'pppoe-wan', 'ipv4-address': [ { address: '10.111.24.87' } ], route: [ { target: '0.0.0.0', mask: 0 } ], 'dns-server': [ '8.8.8.8', '1.1.1.1' ], inactive: { 'dns-server': [ '10.111.0.1', '10.111.0.2' ] } },
+      { interface: 'vpn', up: true, l3_device: 'vpn', route: [ { target: '0.0.0.0', mask: 0, table: 100 } ] } ]; },
+    'network.device.status': function() { return { statistics: { rx_bytes: Math.round(rx), tx_bytes: Math.round(tx) } }; },
+    'system.board': function() { return { model: 'sun55iw3', kernel: '5.15.147-cubieA5E', release: { description: 'CubieA5E 24.10.0 by Kiddin' } }; },
+    'system.info': function() { return { uptime: Math.round((Date.now() - t0) / 1000) + 4300, localtime: Math.round(Date.now() / 1000) + 6 * 3600, load: [ 9000, 7000, 6000 ], memory: { total: 1e9, free: 4e8, buffered: 2e7, cached: 1.5e8 } }; },
+    'luci-rpc.getDHCPLeases': function() { return { dhcp_leases: [
+      { macaddr: '52:40:C3:1C:46:7B', hostname: 'Redmi-Note', ipaddr: '192.168.10.100' },
+      { macaddr: 'A4:83:E7:11:22:33', hostname: 'MacBook-Air', ipaddr: '192.168.10.101' },
+      { macaddr: 'F0:18:98:AA:BB:CC', hostname: 'Smart-TV', ipaddr: '192.168.10.23' } ] }; },
+    'uci.get': function(c, t) {
+      if (c === 'dhcp' && t === 'dnsmasq') return { values: { cfg01: { server: [ '127.0.0.1#5353' ] } } };
+      if (c === 'dhcp') return { values: hosts };
+      if (c === 'network' && t === 'interface') return { values: { wan: { proto: 'pppoe', peerdns: '0', dns: [ '8.8.8.8', '1.1.1.1' ] } } };
+      if (c === 'network') return { values: { vpnpeer: { dns_info: vpn.dns } } };
+      if (t === 'redirect') return { values: { r1: { name: 'vpndev-dns', dest_ip: '198.18.0.1' } } };
+      return { values: { cfg09: allow, cfg0a: { name: 'Allow-Ping' } } };
+    },
+    'uci.add': function(c, t, name, v) { hosts[name] = v; return { section: name }; },
+    'uci.set': function(c, s, v) {
+      if (c === 'network') { if (v.endpoint_host) vpn.ep = v.endpoint_host + ':' + v.endpoint_port; if (v.dns_info) vpn.dns = v.dns_info; if (v.public_key) hs = Date.now() / 1000 - 1; return {}; }
+      if (c === 'firewall' && v.dest_ip) return {};
+      Object.keys(v).forEach(function(k) { allow[k] = v[k]; }); return {}; },
+    'uci.delete': function(c, s, o) { if (c === 'network') vpn.dns = ''; return {}; },
+    'uci.commit': function() { return {}; },
+    'file.read': function(p) {
+      if (p === '/proc/net/arp') return { data: arp };
+      if (p === '/tmp/usage.db') return { data: '#mac,ip,iface,speed_in,speed_out,in,out,total,first_date,last_date\n' + Object.keys(tot).map(function(k) { return k + ',192.168.10.1,br-lan,0,0,' + Math.round(tot[k][0]) + ',' + Math.round(tot[k][1]) + ',' + Math.round(tot[k][0] + tot[k][1]) + ',2026-11-01,2026-11-29'; }).join('\n') + '\n' };
+      if (p === '/tmp/kwrt-new.db') return { data: (T0 - 120) + ',f0:18:98:aa:bb:cc,wifi\n' + (T0 - 14 * 60) + ',3c:22:fb:00:11:22,dhcp\n' + (T0 - 40 * 60) + ',a4:83:e7:11:22:33,wifi\n' };
+      if (p === '/proc/stat') return { data: 'cpu ' + Math.round(cpuBusy) + ' 0 0 ' + Math.round(cpuIdle) + ' 0 0 0 0\n' };
+      return { data: String(36000 + Math.round(Math.random() * 4000)) };
+    },
+    'file.exec': function(c, a) {
+      var j = a.join(' ');
+      if (c === '/usr/bin/wg') {
+        if (j.indexOf('latest-handshakes') > -1) return { stdout: 'KEY\t' + Math.round(hs) + '\n' };
+        if (j.indexOf('transfer') > -1) return { stdout: 'KEY\t' + Math.round(rx / 20) + '\t' + Math.round(tx / 8) + '\n' };
+        return { stdout: 'KEY\t' + vpn.ep + '\n' };
+      }
+      if (c === '/bin/date') return { stdout: String(Math.floor(Date.now() / 1000)) + '\n' };
+      if (c === '/bin/ping') return { stdout: '64 bytes from 1.1.1.1: seq=0 ttl=57 time=' + (10 + Math.random() * 8).toFixed(1) + ' ms\n' };
+      if (c.indexOf('/etc/init.d/') === 0) return { stdout: '' };
+      return { stdout: 'Filesystem  1K-blocks  Used  Available Use% Mounted on\n/dev/mmcblk0p2  61000000  590000  58000000 1% /\n/dev/sda1  488000000  310000000  178000000 64% /mnt/storage\ntmpfs 500000 0 500000 0% /tmp\n' };
+    }
+  };
+  return m;
+})();
+var rpc = { declare: function(o) { return function() {
+  var d = mock[o.object + '.' + o.method], a = arguments;
+  return Promise.resolve(typeof d === 'function' ? d.apply(null, a) : d);
+}; } };
+
+'use strict';
+
+
+
+
+var callIfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { interface: [] } });
+var callDev    = rpc.declare({ object: 'network.device', method: 'status', params: [ 'name' ] });
+var callBoard  = rpc.declare({ object: 'system', method: 'board' });
+var callInfo   = rpc.declare({ object: 'system', method: 'info' });
+var callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases' });
+var callRead   = rpc.declare({ object: 'file', method: 'read', params: [ 'path' ] });
+var callExec   = rpc.declare({ object: 'file', method: 'exec', params: [ 'command', 'params' ] });
+
+var callUci    = rpc.declare({ object: 'uci', method: 'get', params: [ 'config', 'type' ] });
+var callUciAdd = rpc.declare({ object: 'uci', method: 'add', params: [ 'config', 'type', 'name', 'values' ] });
+var callUciSet = rpc.declare({ object: 'uci', method: 'set', params: [ 'config', 'section', 'values' ] });
+var callUciDel = rpc.declare({ object: 'uci', method: 'delete', params: [ 'config', 'section', 'options' ] });
+var callUciCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ] });
+
+var VPN_IFACE = 'vpn';
+var USAGE_DBS = [ '/tmp/usage.db', '/etc/wrtbwmon/usage.db' ];   /* wrtbwmon database */
+var NEWDB = '/tmp/kwrt-new.db';         /* written by the kwrt-tracker service */
+var NEW_MINUTES = 15;                   /* how long a new device stays on the home page */
+var ALLOW_RULE = 'ALLOW INTERNET';   /* name of your firewall allow-list rule */
+
+var CSS = [
+	'.vp { display:grid; gap:12px; }',
+	'.vp-top { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); }',
+	'.vp-cols { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }',
+	'.vp-card { background:rgba(128,128,128,.10); border:1px solid rgba(128,128,128,.28); border-radius:8px; padding:12px 16px; min-width:0; }',
+	'.vp-card h3 { margin:0 0 8px; font-size:.95rem; font-weight:600; opacity:.8; }',
+	'.vp-big { font-size:1.45rem; font-weight:700; line-height:1.2; overflow-wrap:anywhere; }',
+	'.vp-sub { font-size:.85rem; opacity:.7; min-height:1.2em; margin-top:2px; }',
+	'.vp-ok { color:#2fb36d; } .vp-bad { color:#e0533f; }',
+	'.vp-kv { display:flex; justify-content:space-between; gap:12px; padding:3px 0; font-size:.9rem; }',
+	'.vp-key { opacity:.7; } .vp-val { text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }',
+	'.vp-bar { height:8px; background:rgba(128,128,128,.28); border-radius:4px; overflow:hidden; margin:2px 0 6px; }',
+	'.vp-bar > i { display:block; height:100%; width:0; background:#2fb36d; transition:width .4s; }',
+	'.vp-bar > i.hot { background:#e0533f; }',
+	'.vp-graph { width:100%; height:190px; display:block; }',
+	'.vp-legend { display:flex; gap:18px; font-size:.9rem; margin-bottom:6px; flex-wrap:wrap; }',
+	'.vp-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }',
+	'.vp-dev { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:5px 0; border-bottom:1px solid rgba(128,128,128,.2); font-size:.9rem; }',
+	'.vp-dev:last-child { border-bottom:0; }',
+	'.vp-dev small { opacity:.6; grid-column:1 / -1; }',
+	'.vp-ip { font-family:ui-monospace,Menlo,Consolas,monospace; }',
+	'.vp-empty { opacity:.6; font-size:.9rem; }',
+	'.vp-badge { font-size:.7rem; padding:1px 7px; border-radius:10px; margin-left:6px; background:rgba(128,128,128,.25); white-space:nowrap; }',
+	'.vp-badge.ok { background:rgba(47,179,109,.2); color:#2fb36d; } .vp-badge.bad { background:rgba(224,83,63,.2); color:#e0533f; }',
+	'.vp-actions { grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }',
+	'.vp-actions button { font-size:.8rem; padding:2px 10px; cursor:pointer; border:1px solid rgba(128,128,128,.5); background:transparent; color:inherit; border-radius:4px; }',
+	'.vp-note { font-size:.85rem; min-height:1.2em; margin-bottom:4px; }',
+	'.vp-use { padding:5px 0; font-size:.9rem; }',
+	'.vp-conf { width:100%; min-height:7rem; box-sizing:border-box; font:.8rem ui-monospace,Menlo,Consolas,monospace; background:rgba(128,128,128,.1); color:inherit; border:1px solid rgba(128,128,128,.4); border-radius:4px; padding:6px; margin:6px 0; }',
+	'.vp-details summary { cursor:pointer; margin-top:10px; font-size:.9rem; opacity:.85; }',
+	'.vp-extra { font-size:.8rem; opacity:.7; margin-top:4px; line-height:1.4; overflow-wrap:anywhere; }'
+].join('\n');
+
+function safe(p) { return p.catch(function() { return null; }); }
+function rd(path) { return safe(callRead(path)).then(function(r) { return (r && r.data != null) ? String(r.data) : ''; }); }
+function ex(cmd, args) { return safe(callExec(cmd, args)).then(function(r) { return (r && r.stdout) ? String(r.stdout) : ''; }); }
+
+function fmtBytes(n) {
+	n = Number(n) || 0;
+	var u = [ 'B', 'KB', 'MB', 'GB', 'TB' ], i = 0;
+	while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+	return (i === 0 ? Math.round(n) : n.toFixed(n >= 100 ? 0 : 1)) + ' ' + u[i];
+}
+function fmtRate(n) { return fmtBytes(n) + '/s'; }
+function fmtAge(s) {
+	if (s < 90) return s + ' s ago';
+	if (s < 5400) return Math.round(s / 60) + ' min ago';
+	return Math.round(s / 3600) + ' h ago';
+}
+function fmtUptime(s) {
+	var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+	return (d ? d + ' d ' : '') + h + ' h ' + m + ' min';
+}
+function isPrivate(ip) { return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip); }
+function listOf(v) { return v == null ? [] : (Array.isArray(v) ? v.slice() : String(v).split(/\s+/)); }
+function ipNum(ip) { return ip.split('.').reduce(function(a, b) { return a * 256 + (+b || 0); }, 0); }
+
+var Dash = view.extend({
+	render: function() {
+		var els = {}, hist = { rx: [], tx: [] }, last = null, lastCpu = null;
+		var lastWan = null, wanDev = null, lanDev = null, n = 0, leaseNames = {}, ctx = { allow: null, mode: null };
+		var canvas = E('canvas', { 'class': 'vp-graph' });
+
+		function stat(key, title) {
+			els[key] = E('div', { 'class': 'vp-big' }, '-');
+			els[key + 'Sub'] = E('div', { 'class': 'vp-sub' }, '');
+			els[key + 'Extra'] = E('div', { 'class': 'vp-extra' });
+			return E('div', { 'class': 'vp-card' }, [ E('h3', {}, title), els[key], els[key + 'Sub'], els[key + 'Extra'] ]);
+		}
+		function kv(key, label) {
+			els[key] = E('span', { 'class': 'vp-val' }, '-');
+			return E('div', { 'class': 'vp-kv' }, [ E('span', { 'class': 'vp-key' }, label), els[key] ]);
+		}
+		function meter(key, label) {
+			els[key] = E('span', { 'class': 'vp-val' }, '-');
+			els[key + 'Bar'] = E('i');
+			return E('div', {}, [
+				E('div', { 'class': 'vp-kv' }, [ E('span', { 'class': 'vp-key' }, label), els[key] ]),
+				E('div', { 'class': 'vp-bar' }, [ els[key + 'Bar'] ])
+			]);
+		}
+		function setStat(key, ok, text, sub) {
+			els[key].textContent = text;
+			els[key].className = 'vp-big' + (ok === null ? '' : ok ? ' vp-ok' : ' vp-bad');
+			els[key + 'Sub'].textContent = sub || '';
+		}
+		function setMeter(key, pct, text) {
+			els[key].textContent = text;
+			els[key + 'Bar'].style.width = Math.max(0, Math.min(100, pct)) + '%';
+			els[key + 'Bar'].className = pct >= 85 ? 'hot' : '';
+		}
+
+		els.devList = E('div', {}, E('div', { 'class': 'vp-empty' }, 'Loading...'));
+		els.diskList = E('div', {}, E('div', { 'class': 'vp-empty' }, 'Loading...'));
+		els.devMsg = E('div', { 'class': 'vp-note' });
+		els.wgConf = E('textarea', { 'class': 'vp-conf', spellcheck: 'false', placeholder: '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...' });
+		els.wgMsg = E('div', { 'class': 'vp-note' });
+		els.usage = E('div', {}, E('div', { 'class': 'vp-empty' }, 'Loading...'));
+		els.rxNow = E('b', {}, '-');
+		els.txNow = E('b', {}, '-');
+
+		var root = E('div', { 'class': 'vp' }, [
+			E('style', {}, CSS),
+			E('div', { 'class': 'vp-top' }, [
+				stat('internet', 'Internet'),
+				stat('wanip', 'WAN IP'),
+				stat('lanip', 'LAN IP'),
+				stat('devcount', 'Connected devices')
+			]),
+			E('div', { 'class': 'vp-card' }, [
+				E('h3', {}, 'Network speed (WAN)'),
+				E('div', { 'class': 'vp-legend' }, [
+					E('span', {}, [ E('i', { 'class': 'vp-dot', 'style': 'background:#22c3d6' }), 'Download ', els.rxNow ]),
+					E('span', {}, [ E('i', { 'class': 'vp-dot', 'style': 'background:#7c5cf0' }), 'Upload ', els.txNow ])
+				]),
+				canvas
+			]),
+			E('div', { 'class': 'vp-cols' }, [
+				E('div', { 'class': 'vp-card' }, [ E('h3', {}, 'Devices'), els.devMsg, els.devList ]),
+				E('div', { 'class': 'vp-card' }, [
+					E('h3', {}, 'WireGuard'),
+					kv('wgState', 'Status'), kv('wgHs', 'Last handshake'), kv('wgEp', 'Server'), kv('wgDns', 'DNS in use'),
+					kv('wgRx', 'Received'), kv('wgTx', 'Sent'),
+					E('details', { 'class': 'vp-details' }, [
+						E('summary', {}, 'Change VPN server'),
+						E('div', { 'class': 'vp-hint vp-extra' }, 'Paste the full WireGuard .conf. Server, key, address and DNS are updated. The private key is never shown again.'),
+						els.wgConf, els.wgMsg,
+						E('div', { 'class': 'vp-actions' }, [ E('button', { 'class': 'cbi-button', click: function() { saveWg(); } }, 'Save server') ])
+					]),
+					E('h3', { 'style': 'margin-top:14px' }, 'Disk'),
+					els.diskList
+				])
+			]),
+			E('div', { 'class': 'vp-card' }, [ E('h3', {}, 'Internet usage per device'), els.usage ]),
+			E('div', { 'class': 'vp-card' }, [
+				E('h3', {}, 'System'),
+				meter('cpuTemp', 'CPU temperature'),
+				meter('cpuUse', 'CPU usage'),
+				meter('mem', 'Memory'),
+				kv('model', 'Model'), kv('fw', 'Firmware'), kv('kernel', 'Kernel'),
+				kv('load', 'Load average'), kv('uptime', 'Uptime'), kv('time', 'System time')
+			])
+		]);
+
+		function draw() {
+			var dpr = window.devicePixelRatio || 1;
+			var w = canvas.clientWidth || 600, h = canvas.clientHeight || 190;
+			if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+			var c = canvas.getContext('2d');
+			c.setTransform(dpr, 0, 0, dpr, 0, 0);
+			c.clearRect(0, 0, w, h);
+			var max = 1024;
+			hist.rx.concat(hist.tx).forEach(function(v) { if (v > max) max = v; });
+			max *= 1.15;
+			c.strokeStyle = 'rgba(128,128,128,.25)'; c.lineWidth = 1;
+			for (var g = 1; g < 4; g++) { var y = Math.round(h * g / 4) + .5; c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+			c.fillStyle = 'rgba(128,128,128,.9)'; c.font = '11px sans-serif';
+			c.fillText(fmtRate(max), 4, 12);
+			function line(arr, color) {
+				if (arr.length < 2) return;
+				var step = w / 59, x0 = w - (arr.length - 1) * step;
+				c.beginPath();
+				arr.forEach(function(v, i) {
+					var x = x0 + i * step, y = h - (v / max) * (h - 4) - 2;
+					if (i) c.lineTo(x, y); else c.moveTo(x, y);
+				});
+				c.strokeStyle = color; c.lineWidth = 2; c.stroke();
+				c.lineTo(w, h); c.lineTo(x0, h); c.closePath();
+				c.globalAlpha = .18; c.fillStyle = color; c.fill(); c.globalAlpha = 1;
+			}
+			line(hist.tx, '#7c5cf0');
+			line(hist.rx, '#22c3d6');
+		}
+
+		function fast() {
+			return safe(callIfaces()).then(function(list) {
+				var wan = null, lan = null;
+				(list || []).forEach(function(i) {
+					if (i.interface === 'lan') lan = i;
+					if (!i.up || i.interface === 'loopback' || i.interface === 'lan' || i.interface === VPN_IFACE) return;
+					var def = (i.route || []).some(function(r) { return r.target === '0.0.0.0' && r.mask === 0 && !r.table; });
+					if (def && !wan) wan = i;
+				});
+				lanDev = lan ? lan.l3_device : null;
+				wanDev = wan ? wan.l3_device : null;
+				lastWan = wan;
+				var lanIp = lan && lan['ipv4-address'] && lan['ipv4-address'][0];
+				var wanIp = wan && wan['ipv4-address'] && wan['ipv4-address'][0];
+				setStat('lanip', null, lanIp ? lanIp.address : '-', lan ? 'LAN' : '');
+				setStat('wanip', wan ? true : false, wanIp ? wanIp.address : (wan ? 'Connected' : 'No link'), wan ? (wanIp && isPrivate(wanIp.address) ? 'private IP (ISP NAT) - ' : '') + wan.proto + ' on ' + wanDev : 'WAN is down');
+				if (!wanDev) return;
+				return safe(callDev(wanDev)).then(function(d) {
+					if (!d || !d.statistics) return;
+					var now = Date.now(), rx = d.statistics.rx_bytes, tx = d.statistics.tx_bytes;
+					if (last && now > last.t) {
+						var dt = (now - last.t) / 1000;
+						var r = Math.max(0, (rx - last.rx) / dt), u = Math.max(0, (tx - last.tx) / dt);
+						hist.rx.push(r); hist.tx.push(u);
+						if (hist.rx.length > 60) { hist.rx.shift(); hist.tx.shift(); }
+						els.rxNow.textContent = fmtRate(r);
+						els.txNow.textContent = fmtRate(u);
+					}
+					last = { t: now, rx: rx, tx: tx };
+					draw();
+				});
+			});
+		}
+
+		function note(t, bad) { els.devMsg.textContent = t; els.devMsg.className = 'vp-note ' + (bad ? 'vp-bad' : 'vp-ok'); }
+
+		function allowDev(r) {
+			if (!ctx.allow || !ctx.mode) return Promise.reject(new Error('allow-list rule not recognised'));
+			var key = ctx.mode === 'mac' ? 'src_mac' : 'src_ip', val = ctx.mode === 'mac' ? r.mac.toUpperCase() : r.ip;
+			var list = listOf(ctx.allow.rule[key]); list.push(val);
+			var v = {}; v[key] = list;
+			return callUciSet('firewall', ctx.allow.id, v)
+				.then(function() { return callUciCommit('firewall'); })
+				.then(function() { return ex('/etc/init.d/firewall', [ 'reload' ]); });
+		}
+
+		function lockDev(r, alsoAllow) {
+			var id = 'lease_' + r.mac.replace(/:/g, '');
+			var name = (leaseNames[r.mac] || ('device-' + r.ip.split('.')[3])).replace(/[^A-Za-z0-9-]/g, '-').slice(0, 30);
+			note('Working...', false);
+			return callUciAdd('dhcp', 'host', id, { name: name, mac: r.mac, ip: r.ip })
+				.then(function() { return callUciCommit('dhcp'); })
+				.then(function() { return ex('/etc/init.d/dnsmasq', [ 'reload' ]); })
+				.then(function() { return alsoAllow ? allowDev(r) : null; })
+				.then(function() { note('Locked ' + r.ip + (alsoAllow ? ' and allowed internet' : ''), false); return devices(); })
+				.catch(function(e) { note('Failed: ' + ((e && e.message) || e), true); });
+		}
+
+		function allowOnly(r) {
+			note('Working...', false);
+			return allowDev(r)
+				.then(function() { note('Allowed internet for ' + r.ip, false); return devices(); })
+				.catch(function(e) { note('Failed: ' + ((e && e.message) || e), true); });
+		}
+
+		function devices() {
+			return Promise.all([ rd('/proc/net/arp'), safe(callLeases()), safe(callUci('dhcp', 'host')), safe(callUci('firewall', 'rule')), rd(NEWDB), ex('/bin/date', [ '+%s' ]) ]).then(function(res) {
+				var rows = [], hosts = {}, allowed = {};
+				leaseNames = {};
+				((res[1] && res[1].dhcp_leases) || []).forEach(function(l) {
+					if (l.macaddr) leaseNames[l.macaddr.toLowerCase()] = l.hostname || '';
+				});
+				var hv = (res[2] && res[2].values) || {};
+				Object.keys(hv).forEach(function(k) { listOf(hv[k].mac).forEach(function(m) { hosts[m.toLowerCase()] = true; }); });
+				var rv = (res[3] && res[3].values) || {};
+				ctx = { allow: null, mode: null };
+				Object.keys(rv).forEach(function(k) { if (!ctx.allow && rv[k].name === ALLOW_RULE) ctx.allow = { id: k, rule: rv[k] }; });
+				if (ctx.allow) {
+					if (ctx.allow.rule.src_mac !== undefined) ctx.mode = 'mac';
+					else if (ctx.allow.rule.src_ip !== undefined) ctx.mode = 'ip';
+					listOf(ctx.allow.rule[ctx.mode === 'mac' ? 'src_mac' : 'src_ip']).forEach(function(v) { allowed[v.toLowerCase()] = true; });
+				}
+				res[0].split('\n').slice(1).forEach(function(line) {
+					var f = line.trim().split(/\s+/);
+					if (f.length < 6 || f[2] !== '0x2') return;
+					if (lanDev ? f[5] !== lanDev : f[5].indexOf('br-') !== 0) return;
+					rows.push({ ip: f[0], mac: f[3].toLowerCase() });
+				});
+				rows.sort(function(a, b) { return ipNum(a.ip) - ipNum(b.ip); });
+				setStat('devcount', null, String(rows.length), 'on the LAN right now');
+				function devRow(r) {
+					var locked = !!hosts[r.mac];
+					var ok = ctx.mode ? !!allowed[(ctx.mode === 'mac' ? r.mac : r.ip).toLowerCase()] : null;
+					var badges = [];
+					if (left[r.mac]) badges.push(E('span', { 'class': 'vp-badge ok' }, 'New: ' + left[r.mac] + ' min left'));
+					badges.push(E('span', { 'class': 'vp-badge' + (locked ? ' ok' : '') }, locked ? 'Static IP' : 'Dynamic IP'));
+					if (ok !== null) badges.push(E('span', { 'class': 'vp-badge ' + (ok ? 'ok' : 'bad') }, ok ? 'Internet allowed' : 'Internet blocked'));
+					var acts = [];
+					if (r.ip !== '-') {
+						if (!locked) acts.push(E('button', { 'class': 'cbi-button', click: function() { lockDev(r, false); } }, 'Lock IP'));
+						if (ok === false && !locked) acts.push(E('button', { 'class': 'cbi-button', click: function() { lockDev(r, true); } }, 'Lock IP + allow internet'));
+						if (ok === false && locked) acts.push(E('button', { 'class': 'cbi-button', click: function() { allowOnly(r); } }, 'Allow internet'));
+					}
+					return E('div', { 'class': 'vp-dev' }, [
+						E('span', {}, [ leaseNames[r.mac] || 'Unknown device' ].concat(badges)),
+						E('span', { 'class': 'vp-ip' }, r.ip),
+						E('small', {}, r.mac),
+						E('div', { 'class': 'vp-actions' }, acts)
+					]);
+				}
+
+				/* devices that connected in the last NEW_MINUTES minutes (from the tracker): badge with the time left, listed first */
+				var nowT = parseInt(String(res[5]).trim(), 10) || Math.floor(Date.now() / 1000), seen = {}, left = {};
+				String(res[4]).split('\n').forEach(function(l) {
+					var f = l.split(','), t = +f[0], m = (f[1] || '').toLowerCase();
+					if (t && m && (!seen[m] || t > seen[m])) seen[m] = t;
+				});
+				Object.keys(seen).forEach(function(m) {
+					var d = nowT - seen[m];
+					if (d >= 0 && d < NEW_MINUTES * 60) left[m] = Math.max(1, Math.ceil((NEW_MINUTES * 60 - d) / 60));
+				});
+				rows.sort(function(a, b) {
+					var na = left[a.mac] ? 1 : 0, nb = left[b.mac] ? 1 : 0;
+					if (na !== nb) return nb - na;
+					if (na) return left[b.mac] - left[a.mac];
+					return ipNum(a.ip) - ipNum(b.ip);
+				});
+
+				els.devList.textContent = '';
+				if (!rows.length) { els.devList.appendChild(E('div', { 'class': 'vp-empty' }, 'No devices found.')); return; }
+				rows.forEach(function(r) { els.devList.appendChild(devRow(r)); });
+			});
+		}
+
+		function usage() {
+			return rd(USAGE_DBS[0]).then(function(t) { return t.trim() ? t : rd(USAGE_DBS[1]); }).then(function(txt) {
+				els.usage.textContent = '';
+				var lines = String(txt).split('\n').filter(function(l) { return l.trim(); });
+				if (!lines.length) {
+					els.usage.appendChild(E('div', { 'class': 'vp-empty' }, 'No usage data yet. Check that wrtbwmon is running.'));
+					return;
+				}
+				var head = [ 'mac', 'ip', 'iface', 'speed_in', 'speed_out', 'in', 'out', 'total', 'first_date', 'last_date' ];
+				if (lines[0].charAt(0) === '#' || /^mac,/i.test(lines[0])) head = lines.shift().replace(/^#/, '').toLowerCase().split(',');
+				var iM = head.indexOf('mac'), iIn = head.indexOf('in'), iOut = head.indexOf('out'), agg = {};
+				lines.forEach(function(l) {
+					var f = l.split(','), mac = (f[iM] || '').toLowerCase();
+					if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) return;
+					var a = agg[mac] || (agg[mac] = { mac: mac, rx: 0, tx: 0 });
+					a.rx += (+f[iIn] || 0); a.tx += (+f[iOut] || 0);
+				});
+				var rows = Object.keys(agg).map(function(k) { return agg[k]; }).filter(function(r) { return r.rx + r.tx > 0; });
+				rows.sort(function(a, b) { return (b.rx + b.tx) - (a.rx + a.tx); });
+				if (!rows.length) { els.usage.appendChild(E('div', { 'class': 'vp-empty' }, 'No traffic recorded yet.')); return; }
+				var max = rows[0].rx + rows[0].tx;
+				rows.forEach(function(r) {
+					var bar = E('i'); bar.style.width = ((r.rx + r.tx) / max * 100) + '%';
+					els.usage.appendChild(E('div', { 'class': 'vp-use' }, [
+						E('div', { 'class': 'vp-kv' }, [
+							E('span', {}, leaseNames[r.mac] || r.mac),
+							E('span', { 'class': 'vp-val' }, 'Down ' + fmtBytes(r.rx) + '   Up ' + fmtBytes(r.tx) + '   Total ' + fmtBytes(r.rx + r.tx))
+						]),
+						E('div', { 'class': 'vp-bar' }, [ bar ])
+					]));
+				});
+			});
+		}
+
+		function dns() {
+			return Promise.all([ safe(callUci('network', 'interface')), safe(callUci('dhcp', 'dnsmasq')) ]).then(function(r) {
+				var w = lastWan, lines = [], nv = (r[0] && r[0].values) || {};
+				var cfg = w ? nv[w.interface] : null;
+				var custom = cfg ? listOf(cfg.dns) : [];
+				var cur = (w && w['dns-server']) || [];
+				var isp = (cfg && cfg.peerdns === '0') ? ((w && w.inactive && w.inactive['dns-server']) || []) : cur.filter(function(d) { return custom.indexOf(d) < 0; });
+				if (custom.length) lines.push('Custom DNS: ' + custom.join(', '));
+				if (isp.length) lines.push((cfg && cfg.peerdns === '0' ? 'ISP DNS (not used): ' : 'ISP DNS: ') + isp.join(', '));
+				var dv = (r[1] && r[1].values) || {}, up = [];
+				Object.keys(dv).forEach(function(k) { up = up.concat(listOf(dv[k].server)); });
+				if (up.length) lines.push('Resolver upstream: ' + up.join(', '));
+				if (!lines.length) lines.push('DNS: router default');
+				els.lanipExtra.textContent = '';
+				lines.forEach(function(t) { els.lanipExtra.appendChild(E('div', {}, t)); });
+			});
+		}
+
+		function wgdns() {
+			return Promise.all([ safe(callUci('network', 'wireguard_vpn')), safe(callUci('firewall', 'redirect')) ]).then(function(r) {
+				var dns = '', pv = (r[0] && r[0].values) || {}, rv = (r[1] && r[1].values) || {};
+				Object.keys(pv).forEach(function(k) { if (!dns && pv[k].dns_info) dns = listOf(pv[k].dns_info).join(', '); });
+				if (!dns) Object.keys(rv).forEach(function(k) { if (!dns && rv[k].name === 'vpndev-dns' && rv[k].dest_ip) dns = rv[k].dest_ip + ' (DNS redirect)'; });
+				els.wgDns.textContent = dns || 'not set';
+			});
+		}
+
+		function wgNote(t, bad) { els.wgMsg.textContent = t; els.wgMsg.className = 'vp-note ' + (bad ? 'vp-bad' : 'vp-ok'); }
+
+		function saveWg() {
+			var txt = els.wgConf.value.replace(/\r/g, '');
+			var g = function(re) { var m = txt.match(re); return m ? m[1].replace(/\s+/g, '') : ''; };
+			var pk = g(/^\s*PrivateKey\s*=\s*(.+)$/mi), pub = g(/^\s*PublicKey\s*=\s*(.+)$/mi);
+			var addr = g(/^\s*Address\s*=\s*(.+)$/mi).split(',')[0], ep = g(/^\s*Endpoint\s*=\s*(.+)$/mi);
+			var dns = g(/^\s*DNS\s*=\s*(.+)$/mi).split(',').filter(Boolean);
+			var key = /^[A-Za-z0-9+\/]{43}=$/, ip = /^\d{1,3}(\.\d{1,3}){3}$/;
+			if (!key.test(pk)) return wgNote('PrivateKey is missing or invalid', true);
+			if (!key.test(pub)) return wgNote('PublicKey is missing or invalid', true);
+			if (!/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(addr)) return wgNote('Address is missing or invalid', true);
+			if (!/^[A-Za-z0-9.-]+:\d{1,5}$/.test(ep)) return wgNote('Endpoint is missing or invalid', true);
+			if (!dns.every(function(d) { return ip.test(d); })) return wgNote('DNS is invalid', true);
+			var host = ep.replace(/:\d+$/, ''), port = ep.match(/:(\d+)$/)[1];
+			wgNote('Saving...', false);
+			return callUciSet('network', VPN_IFACE, { private_key: pk, addresses: [ addr ] })
+				.then(function() { return callUciSet('network', 'vpnpeer', { public_key: pub, endpoint_host: host, endpoint_port: port }); })
+				.then(function() { return dns.length ? callUciSet('network', 'vpnpeer', { dns_info: dns.join(' ') }) : callUciDel('network', 'vpnpeer', [ 'dns_info' ]); })
+				.then(function() { return callUciCommit('network'); })
+				.then(function() { return safe(callUci('firewall', 'redirect')); })
+				.then(function(r) {
+					var rv = (r && r.values) || {}, id = null;
+					Object.keys(rv).forEach(function(k) { if (!id && rv[k].name === 'vpndev-dns') id = k; });
+					if (!id || !dns.length) return null;
+					return callUciSet('firewall', id, { dest_ip: dns[0] })
+						.then(function() { return callUciCommit('firewall'); })
+						.then(function() { return ex('/etc/init.d/firewall', [ 'reload' ]); });
+				})
+				.then(function() { return ex('/etc/init.d/network', [ 'reload' ]); })
+				.then(function() {
+					els.wgConf.value = '';
+					wgNote('Server saved. Reconnecting...', false);
+					setTimeout(function() { wireguard(); wgdns(); }, 5000);
+				})
+				.catch(function(e) { wgNote('Failed: ' + ((e && e.message) || e), true); });
+		}
+
+		function wireguard() {
+			var WG = '/usr/bin/wg';
+			return Promise.all([
+				ex(WG, [ 'show', VPN_IFACE, 'latest-handshakes' ]),
+				ex(WG, [ 'show', VPN_IFACE, 'transfer' ]),
+				ex(WG, [ 'show', VPN_IFACE, 'endpoints' ])
+			]).then(function(o) {
+				var hs = o[0].trim().split(/\s+/), tr = o[1].trim().split(/\s+/), ep = o[2].trim().split(/\s+/);
+				var ts = parseInt(hs[1], 10) || 0;
+				var age = ts ? Math.floor(Date.now() / 1000) - ts : null;
+				var up = age !== null && age < 180;
+				els.wgState.textContent = up ? 'Connected' : 'Not connected';
+				els.wgHs.textContent = age !== null ? fmtAge(age) : 'none yet';
+				els.wgEp.textContent = ep[1] || '-';
+				els.wgRx.textContent = tr[1] ? fmtBytes(tr[1]) : '-';
+				els.wgTx.textContent = tr[2] ? fmtBytes(tr[2]) : '-';
+			});
+		}
+
+		function system() {
+			return Promise.all([ safe(callBoard()), safe(callInfo()), rd('/sys/class/thermal/thermal_zone0/temp'), rd('/proc/stat') ]).then(function(r) {
+				var b = r[0] || {}, i = r[1] || {};
+				els.model.textContent = b.model || '-';
+				els.fw.textContent = (b.release && b.release.description) || '-';
+				els.kernel.textContent = b.kernel || '-';
+				if (i.uptime != null) els.uptime.textContent = fmtUptime(i.uptime);
+				if (i.localtime) els.time.textContent = new Date(i.localtime * 1000).toISOString().replace('T', ' ').slice(0, 19);
+				if (i.load) els.load.textContent = i.load.map(function(v) { return (v / 65535).toFixed(2); }).join('  ');
+				if (i.memory && i.memory.total) {
+					var m = i.memory;
+					var avail = (m.available != null) ? m.available : (m.free + (m.buffered || 0) + (m.cached || 0));
+					var used = m.total - avail;
+					setMeter('mem', used / m.total * 100, fmtBytes(used) + ' / ' + fmtBytes(m.total) + '  (' + Math.round(used / m.total * 100) + '%)');
+				}
+				var t = parseInt(r[2], 10);
+				if (!isNaN(t)) { t = t / 1000; setMeter('cpuTemp', t, t.toFixed(0) + ' °C'); }
+				var cpu = (r[3].split('\n')[0] || '').trim().split(/\s+/).slice(1).map(Number);
+				if (cpu.length >= 4) {
+					var idle = cpu[3] + (cpu[4] || 0), total = cpu.reduce(function(a, v) { return a + v; }, 0);
+					if (lastCpu && total > lastCpu.total) {
+						var pct = 100 * (1 - (idle - lastCpu.idle) / (total - lastCpu.total));
+						setMeter('cpuUse', pct, pct.toFixed(0) + '%');
+					}
+					lastCpu = { idle: idle, total: total };
+				}
+			});
+		}
+
+		function internet() {
+			function ping(host) {
+				return ex('/bin/ping', [ '-c', '1', '-W', '2', host ]).then(function(out) {
+					var m = out.match(/time=([\d.]+)/);
+					return m ? m[1] : null;
+				});
+			}
+			return ping('1.1.1.1').then(function(ms) { return ms !== null ? ms : ping('8.8.8.8'); }).then(function(ms) {
+				if (ms !== null) setStat('internet', true, 'Online', 'ping ' + ms + ' ms');
+				else setStat('internet', false, 'Offline', 'router cannot reach the internet');
+			});
+		}
+
+		function disks() {
+			return ex('/bin/df', [ '-k' ]).then(function(out) {
+				var seen = {}, rows = [];
+				out.split('\n').slice(1).forEach(function(line) {
+					var f = line.trim().split(/\s+/);
+					if (f.length < 6) return;
+					var dev = f[0], mount = f[5];
+					if (dev.indexOf('/dev/') !== 0 || seen[dev]) return;
+					seen[dev] = true;
+					rows.push({ mount: mount, size: f[1] * 1024, used: f[2] * 1024 });
+				});
+				els.diskList.textContent = '';
+				if (!rows.length) { els.diskList.appendChild(E('div', { 'class': 'vp-empty' }, 'No disks found.')); return; }
+				rows.forEach(function(d) {
+					var pct = d.size ? d.used / d.size * 100 : 0;
+					var bar = E('i'); bar.style.width = Math.min(100, pct) + '%'; if (pct >= 90) bar.className = 'hot';
+					els.diskList.appendChild(E('div', {}, [
+						E('div', { 'class': 'vp-kv' }, [ E('span', { 'class': 'vp-key' }, d.mount), E('span', { 'class': 'vp-val' }, fmtBytes(d.used) + ' / ' + fmtBytes(d.size)) ]),
+						E('div', { 'class': 'vp-bar' }, [ bar ])
+					]));
+				});
+			});
+		}
+
+		function tick() {
+			n++;
+			var jobs = [ fast() ];
+			if (n % 3 === 1) jobs.push(devices(), wireguard(), system(), dns(), wgdns());
+			if (n % 5 === 1) jobs.push(internet(), disks(), usage());
+			return Promise.all(jobs).catch(function(e) { console.error('dashboard:', e); });
+		}
+
+		window.addEventListener('resize', draw);
+		poll.add(tick, 2);
+		tick();
+		return root;
+	},
+
+	handleSave: null,
+	handleSaveApply: null,
+	handleReset: null
+});
+document.getElementById('app').appendChild(Dash.render());
+</script></body></html>

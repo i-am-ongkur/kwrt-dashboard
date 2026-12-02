@@ -1,0 +1,19 @@
+#!/bin/sh
+# Watches the system log and records every wifi association (a device connecting to your wifi).
+ADD=/usr/bin/kwrt-tracker-add
+MARK="kwrt-tracker-start-$$"
+
+# lines already in the log before we started must not count as new connections
+( sleep 3; logger -t kwrt-tracker "$MARK" ) &
+started=0
+
+logread -f | while read -r line; do
+	case "$line" in
+		*"$MARK"*) started=1 ;;
+		*"IEEE 802.11: associated"*)
+			[ "$started" = 1 ] || continue
+			mac=$(printf '%s' "$line" | sed -n 's/.*STA \([0-9a-fA-F:]\{17\}\) IEEE 802.11: associated.*/\1/p')
+			[ -n "$mac" ] && "$ADD" "$mac" wifi
+			;;
+	esac
+done
